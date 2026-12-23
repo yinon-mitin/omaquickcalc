@@ -12,6 +12,14 @@ import "OmaQuickCalcModel.js" as CalcModel
 Item {
   id: root
 
+  // Selection follows the pointer only when it really moves: Qt also reports
+  // hover for rows that appear or scroll under a resting pointer.
+  readonly property PointerMoveGate pointerGate: PointerMoveGate {}
+  function pointerMoved(area, mouse) {
+    pointerGate.referenceItem = area.Window.contentItem
+    return pointerGate.moved(area, mouse)
+  }
+
   // Injected by omarchy-shell when the plugin is loaded.
   property var shell: null
   property var manifest: null
@@ -553,6 +561,7 @@ Item {
 
     if (payload.fontFamily) root.fontFamily = String(payload.fontFamily)
     root.opened = true
+    root.pointerGate.reset()
     root.exchangeRefreshStarted = false
     Qt.callLater(function() { root.scheduleContrastRefresh() })
     root.setupForced = Boolean(payload.setup)
@@ -2469,10 +2478,11 @@ Item {
                 }
 
                 MouseArea {
+                  id: setupMouse
                   anchors.fill: parent
                   hoverEnabled: true
                   cursorShape: Qt.PointingHandCursor
-                  onEntered: root.setupSelectedIndex = setupRow.index
+                  onPositionChanged: function(mouse) { if (root.pointerMoved(setupMouse, mouse)) root.setupSelectedIndex = setupRow.index }
                   onClicked: {
                     setupPane.forceActiveFocus()
                     root.setupSelectedIndex = setupRow.index
@@ -3178,9 +3188,10 @@ Item {
               }
 
               MouseArea {
+                id: historyMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onEntered: root.selectedHistoryIndex = historyRow.index
+                onPositionChanged: function(mouse) { if (root.pointerMoved(historyMouse, mouse)) root.selectedHistoryIndex = historyRow.index }
                 onClicked: {
                   root.selectedHistoryIndex = historyRow.index
                   root.recallSelectedHistory()
@@ -3340,9 +3351,10 @@ Item {
               }
 
               MouseArea {
+                id: actionMouse
                 anchors.fill: parent
                 hoverEnabled: true
-                onEntered: root.selectedActionIndex = actionRow.index
+                onPositionChanged: function(mouse) { if (root.pointerMoved(actionMouse, mouse)) root.selectedActionIndex = actionRow.index }
                 onClicked: {
                   root.selectedActionIndex = actionRow.index
                   root.executeSelectedAction()
@@ -3446,10 +3458,11 @@ Item {
               }
 
               MouseArea {
+                id: preferenceMouse
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: root.selectedPreferenceIndex = preferenceRow.index
+                onPositionChanged: function(mouse) { if (root.pointerMoved(preferenceMouse, mouse)) root.selectedPreferenceIndex = preferenceRow.index }
                 onClicked: {
                   root.selectedPreferenceIndex = preferenceRow.index
                   root.adjustPreference(1)

@@ -6,6 +6,8 @@
   currency rates from ExchangeRate-API with attribution. Israel (`IL`, `ILS`)
   is the default tax location and target currency.
 - Card opacity now moves in 5% steps.
+- Fixed: after changing a preference, the selection jumped to the row under a
+  resting mouse pointer. Rows now follow the pointer only when it moves.
 - Fixed: the launch choice and persistent history were never read after a shell
   start, so setup reappeared and history was not saved.
 - Fixed: session history was cleared by any other preference change.

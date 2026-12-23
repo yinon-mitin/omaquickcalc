@@ -318,6 +318,15 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"([A-Z-]+)"', offered)), bundled)
         self.assertEqual({"CA-AB", *re.findall(r'"([A-Z-]+)"', accepted)}, bundled)
 
+    def test_rows_follow_the_pointer_only_when_it_moves(self):
+        """A rebuilt or scrolled row under a resting pointer must not take the selection."""
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        self.assertNotRegex(qml, r"onEntered:[^\n]*SelectedIndex|onEntered:[^\n]*Selected\w*Index")
+        self.assertIn("readonly property PointerMoveGate pointerGate: PointerMoveGate {}", qml)
+        self.assertEqual(qml.count("if (root.pointerMoved("), 4)
+        open_body = qml.split("function open(payloadJson)", 1)[1].split("function close()", 1)[0]
+        self.assertIn("root.pointerGate.reset()", open_body)
+
     def test_translucent_card_tracks_wallpaper_contrast(self):
         qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
         self.assertIn('root.contrastHelperPath', qml)
