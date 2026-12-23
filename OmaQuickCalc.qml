@@ -82,6 +82,7 @@ Item {
   property bool settingsMigrationWritten: false
   property var stateReadQueue: []
   property string activeStateKind: ""
+  property int stateReadSerial: 0
   property string stateReadContent: ""
   property bool configStateWritable: false
   property bool historyStateWritable: false
@@ -114,6 +115,8 @@ Item {
   }
   property bool exchangeRefreshStarted: false
   property bool exchangeRefreshForResult: false
+  property bool exchangeRefreshForOpen: false
+  property string exchangeRefreshErrorOutput: ""
   property bool copyCloseAfter: false
   property bool copyProcessStarted: false
   property var pasteTarget: null
@@ -161,6 +164,7 @@ Item {
     String(Qt.resolvedUrl(".")).replace(/^file:\/\//, "")
   ).replace(/\/$/, "")
   readonly property string backendPath: pluginDir + "/omaquickcalc_backend.py"
+  readonly property string ratesHelperPath: pluginDir + "/omaquickcalc_rates.py"
   readonly property string setupHelperPath: pluginDir + "/omaquickcalc_setup.py"
   readonly property string transformHelperPath: pluginDir + "/omaquickcalc_transform.py"
   readonly property string contrastHelperPath: pluginDir + "/omaquickcalc_contrast.py"
@@ -218,7 +222,9 @@ Item {
     ? Style.space(14) + Math.min(7, Math.max(1, actionItems.length)) * Style.space(42) + Style.space(26)
     : 0
   readonly property int helpExtraHeight: helpOpen ? Style.space(330) : 0
-  readonly property int preferencesExtraHeight: preferencesOpen ? Style.space(370) : 0
+  // Title and help line, then one 40px row and 2px gap per preference.
+  readonly property int preferencesExtraHeight: preferencesOpen
+    ? Style.space(80) + preferenceItems.length * Style.space(42) : 0
   readonly property int cardWidth: Math.min(Style.space(720), panel.width - Style.gapsOut * 2)
   readonly property int cardHeight: setupOpen ? Style.space(380) : baseCardHeight
     + Math.max(historyExtraHeight, detailExtraHeight, actionExtraHeight,
@@ -230,6 +236,11 @@ Item {
   property int activeContrastGeneration: -1
   property string contrastOutput: ""
   readonly property var preferenceItems: [
+    { id: "tax-location", label: "Tax location", value: taxLocationLabel },
+    { id: "to-currency", label: "Default target currency",
+      value: settings.defaultToCurrency === "ILS" ? "NIS (ILS)" : settings.defaultToCurrency },
+    { id: "from-currency", label: "Default source currency",
+      value: settings.defaultFromCurrency === "ILS" ? "NIS (ILS)" : settings.defaultFromCurrency },
     { id: "opacity", label: "Card opacity",
       value: Math.round(settings.backgroundOpacity * 100) + "%" },
     { id: "history", label: "History", value: settings.historyMode === "persistent"
@@ -237,11 +248,10 @@ Item {
     { id: "motion", label: "Motion", value: settings.reducedMotion ? "Reduced" : "Full" },
     { id: "clock-format", label: "Time format", value: settings.clockFormat === "12"
       ? "12-hour" : (settings.clockFormat === "24" ? "24-hour" : "System") },
-    { id: "tax-location", label: "Tax location", value: taxLocationLabel },
-    { id: "tax-custom-rate", label: "Custom tax rate",
-      value: Number(settings.taxCustomRate).toFixed(2).replace(/\.00$/, "") + "%" },
-    { id: "from-currency", label: "Default source currency", value: settings.defaultFromCurrency },
-    { id: "to-currency", label: "Default target currency", value: settings.defaultToCurrency }
+    { id: "tax-custom-rate",
+      label: settings.taxLocation === "custom"
+        ? "Custom tax rate" : "Custom tax rate (used with Custom location)",
+      value: Number(settings.taxCustomRate).toFixed(2).replace(/\.00$/, "") + "%" }
   ]
   readonly property var shortcutItems: [
     { keys: "Enter", label: transformActive ? "Replace selected text" : "Copy result and close" },
@@ -254,17 +264,16 @@ Item {
     { keys: "Ctrl+,", label: "Open preferences" },
     { keys: "Esc", label: "Close the current surface" }
   ]
-  readonly property var opacityChoices: [1, 0.92, 0.8, 0.65, 0.5, 0.35]
   readonly property var historyChoices: ["persistent", "session", "disabled"]
   readonly property var clockFormatChoices: ["12", "24", "auto"]
   readonly property var currencyChoices: [
-    "USD", "CAD", "EUR", "GBP", "JPY", "AUD", "NZD", "CHF", "CNY", "INR"
+    "USD", "CAD", "EUR", "GBP", "JPY", "AUD", "NZD", "CHF", "CNY", "INR", "ILS", "RUB"
   ]
   readonly property var taxLocationChoices: [
     "auto", "custom", "CA-AB", "CA-BC", "CA-MB", "CA-NB", "CA-NL", "CA-NS", "CA-NT",
     "CA-NU", "CA-ON", "CA-PE", "CA-QC", "CA-SK", "CA-YT", "AU", "NZ", "GB",
     "DE", "FR", "IT", "ES", "PL", "NL", "IN", "CN", "JP", "MX", "SG", "ZA",
-    "SA", "AE"
+    "SA", "AE", "IL"
   ]
   readonly property var taxLocationLabels: ({
     "CA-AB": "Alberta", "CA-BC": "British Columbia", "CA-MB": "Manitoba",
@@ -275,7 +284,8 @@ Item {
     "NZ": "New Zealand", "GB": "United Kingdom", "DE": "Germany", "FR": "France",
     "IT": "Italy", "ES": "Spain", "PL": "Poland", "NL": "Netherlands", "IN": "India",
     "CN": "China", "JP": "Japan", "MX": "Mexico", "SG": "Singapore",
-    "ZA": "South Africa", "SA": "Saudi Arabia", "AE": "United Arab Emirates"
+    "ZA": "South Africa", "SA": "Saudi Arabia", "AE": "United Arab Emirates",
+    "IL": "Israel"
   })
   readonly property string taxLocationLabel: settings.taxLocation === "auto"
     ? (resultReport && resultReport.locationName
@@ -405,7 +415,7 @@ Item {
   readonly property string rateSummary: {
     if (resultKind !== "currency" || !rateDate) return ""
     if (rateStatusOverride) return rateStatusOverride
-    if (rateStale) return "Rates " + rateDate + " · " + String(rateAgeDays) + "d old"
+    if (rateStale) return (rateSource || "Rates") + " · " + rateDate + " · " + String(rateAgeDays) + "d old"
     return (rateSource || "Rates") + " · " + rateDate
   }
   readonly property bool statusIsError: errorText.length > 0
@@ -543,6 +553,7 @@ Item {
 
     if (payload.fontFamily) root.fontFamily = String(payload.fontFamily)
     root.opened = true
+    root.exchangeRefreshStarted = false
     Qt.callLater(function() { root.scheduleContrastRefresh() })
     root.setupForced = Boolean(payload.setup)
     root.historyOpen = false
@@ -570,6 +581,7 @@ Item {
     if (root.transformToken) root.startTransformRead()
 
     if (!root.backendChecked || !root.backendAvailable) root.startBackendCheck()
+    else root.maybeRefreshExchangeRates()
     if (root.setupForced) root.beginLaunchSetup()
     else if (root.launchStateLoaded) {
       if (!root.launchSetupComplete) root.beginLaunchSetup()
@@ -667,6 +679,7 @@ Item {
     var request = root.stateReadQueue[0]
     root.stateReadQueue = root.stateReadQueue.slice(1)
     root.activeStateKind = request.kind
+    root.stateReadSerial += 1
     root.stateReadContent = ""
     stateReadProcess.command = [
       "python3", root.stateHelperPath, "read", "--kind", request.kind,
@@ -1034,6 +1047,7 @@ Item {
     var rawText = String(raw || "").trim()
     var writable = allowWrites !== false
     var oldBinary = root.settings.qalcBinary
+    var previousHistoryMode = root.settings.historyMode
     root.settings = CalcModel.parseSettings(raw)
     root.pendingTimeoutMs = root.settings.previewTimeoutMs
 
@@ -1054,6 +1068,7 @@ Item {
           || parsed.defaultToCurrency === undefined
           || parsed.taxLocation === undefined
           || parsed.taxCustomRate === undefined
+          || parsed.lastExchangeRefreshDate === undefined
           || parsed.rateStaleDays === undefined
           || parsed.reducedMotion === undefined) {
         root.settingsMigrationWritten = true
@@ -1063,13 +1078,15 @@ Item {
 
     if (root.settings.historyMode === "persistent")
       root.requestStateRead("history", root.historyPath)
-    else root.history = []
+    else root.history = CalcModel.historyForMode(previousHistoryMode,
+      root.settings.historyMode, root.history)
 
     if (oldBinary !== root.settings.qalcBinary || !root.backendChecked)
       root.startBackendCheck()
   }
 
-  function updateSettings(changes) {
+  // `quiet` is for bookkeeping the user did not ask for.
+  function updateSettings(changes, quiet) {
     var previousHistoryMode = root.settings.historyMode
     root.settings = CalcModel.patchSettings(root.settings, changes)
     root.pendingTimeoutMs = root.settings.previewTimeoutMs
@@ -1079,8 +1096,10 @@ Item {
     if (previousHistoryMode !== root.settings.historyMode) {
       if (root.settings.historyMode === "persistent")
         root.requestStateRead("history", root.historyPath)
-      else root.history = []
+      else root.history = CalcModel.historyForMode(previousHistoryMode,
+        root.settings.historyMode, root.history)
     }
+    if (quiet) return
     if (root.expression.trim()) root.scheduleEvaluation()
     root.statusText = root.configStateWritable
       ? "Preferences saved" : "Configuration file is too large or invalid"
@@ -1091,15 +1110,8 @@ Item {
     var item = root.preferenceItems[root.selectedPreferenceIndex]
     if (!item) return
     if (item.id === "opacity") {
-      var opacityIndex = 0
-      var bestDistance = 2
-      for (var index = 0; index < root.opacityChoices.length; index += 1) {
-        var distance = Math.abs(root.opacityChoices[index] - root.settings.backgroundOpacity)
-        if (distance < bestDistance) { bestDistance = distance; opacityIndex = index }
-      }
-      var nextOpacity = root.opacityChoices[
-        (opacityIndex + delta + root.opacityChoices.length) % root.opacityChoices.length]
-      root.updateSettings({ backgroundOpacity: nextOpacity })
+      root.updateSettings({ backgroundOpacity:
+        CalcModel.steppedOpacity(root.settings.backgroundOpacity, delta) })
     } else if (item.id === "history") {
       root.updateSettings({ historyMode: CalcModel.wrappedChoice(root.historyChoices,
         root.settings.historyMode, delta) })
@@ -1117,7 +1129,8 @@ Item {
     } else {
       var settingName = item.id === "from-currency" ? "defaultFromCurrency" : "defaultToCurrency"
       var otherName = item.id === "from-currency" ? "defaultToCurrency" : "defaultFromCurrency"
-      var candidate = CalcModel.wrappedChoice(root.currencyChoices,
+      var candidate = CalcModel.wrappedChoice(
+        CalcModel.choicesIncluding(root.currencyChoices, root.settings[settingName]),
         root.settings[settingName], delta)
       var changes = ({})
       changes[settingName] = candidate
@@ -1217,7 +1230,7 @@ Item {
 
   function toggleHistory() {
     if (root.settings.historyMode === "disabled") {
-      root.statusText = "History is disabled in config.json"
+      root.statusText = "History is off · turn it on with Ctrl+,"
       return
     }
     root.detailOpen = false
@@ -1513,8 +1526,10 @@ Item {
           enabled: root.clipboardAvailable })
       if (root.swapExpression)
         items.push({ id: "swap", label: "Swap Units", value: root.swapExpression, enabled: true })
-      if (root.resultKind === "currency")
+      if (root.resultKind === "currency") {
         items.push({ id: "refresh-currency", label: "Refresh Currency Rates", value: root.rateDate, enabled: true })
+        items.push({ id: "currency-attribution", label: "Rates by ExchangeRate-API", value: "", enabled: true })
+      }
       if (root.resultKind === "tax" && root.resultReport.copyText)
         items.push({ id: "copy-report", label: "Copy Tax Report", value: "",
           enabled: root.clipboardAvailable })
@@ -1566,13 +1581,17 @@ Item {
       root.actionMenuOpen = false
       root.expression = action.value
       Qt.callLater(function() { expressionInput.forceActiveFocus(); expressionInput.selectAll() })
+    } else if (action.id === "currency-attribution") {
+      root.actionMenuOpen = false
+      Qt.openUrlExternally("https://www.exchangerate-api.com")
     } else if (action.id === "refresh-currency") {
       root.actionMenuOpen = false
       root.exchangeRefreshForResult = true
+      root.exchangeRefreshErrorOutput = ""
       root.rateStatusOverride = "Refreshing currency rates…"
       root.statusText = "Refreshing currency rates…"
       if (!exchangeRefresh.running) {
-        exchangeRefresh.command = [root.settings.qalcBinary, "--exrates"]
+        exchangeRefresh.command = ["python3", root.ratesHelperPath, "refresh"]
         exchangeRefresh.running = true
       }
     } else if (action.id === "preferences") root.togglePreferences()
@@ -1708,19 +1727,7 @@ Item {
       if (root.dependenciesAvailable) {
         root.installRequested = false
       }
-      if (root.settings.refreshExchangeRates && !root.exchangeRefreshStarted) {
-        root.exchangeRefreshStarted = true
-        exchangeRefresh.command = [
-          root.settings.qalcBinary,
-          "--terse",
-          "--set", "color off",
-          "--set", "save config off",
-          "--set", "save definitions off",
-          "--set", "update_exchange_rates 1days",
-          "--", "1"
-        ]
-        exchangeRefresh.running = true
-      }
+      root.maybeRefreshExchangeRates()
       if (root.pendingExpression) root.startEvaluation()
     }
 
@@ -1736,6 +1743,25 @@ Item {
       ].indexOf(root.setupPage) >= 0) {
       root.showDependencySetup()
     }
+  }
+
+  function localDateStamp() {
+    var current = new Date()
+    var month = String(current.getMonth() + 1).padStart(2, "0")
+    var day = String(current.getDate()).padStart(2, "0")
+    return String(current.getFullYear()) + "-" + month + "-" + day
+  }
+
+  function maybeRefreshExchangeRates() {
+    if (!root.opened || !root.backendAvailable || !root.settings.refreshExchangeRates
+        || root.exchangeRefreshStarted || exchangeRefresh.running) return
+    if (root.settings.lastExchangeRefreshDate === root.localDateStamp()) return
+    root.exchangeRefreshStarted = true
+    root.exchangeRefreshForOpen = true
+    root.exchangeRefreshErrorOutput = ""
+    root.rateStatusOverride = "Refreshing currency rates…"
+    exchangeRefresh.command = ["python3", root.ratesHelperPath, "refresh"]
+    exchangeRefresh.running = true
   }
 
   function requestDependencyInstall() {
@@ -1956,8 +1982,12 @@ Item {
     }
     onRunningChanged: {
       if (!running && root.activeStateKind) {
+        // Only for the read that just stopped: by the time this runs, onExited
+        // may have finished it and already started the next one.
+        var serial = root.stateReadSerial
         Qt.callLater(function() {
-          if (root.activeStateKind) root.finishStateRead(127, "")
+          if (serial === root.stateReadSerial && root.activeStateKind)
+            root.finishStateRead(127, "")
         })
       }
     }
@@ -2211,12 +2241,29 @@ Item {
 
   Process {
     id: exchangeRefresh
-    stdout: StdioCollector { waitForEnd: true }
-    stderr: StdioCollector { waitForEnd: true }
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.exchangeRefreshErrorOutput += String(text || "")
+    }
+    stderr: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.exchangeRefreshErrorOutput = String(text || "")
+    }
     onExited: function(exitCode) {
+      var refreshForOpen = root.exchangeRefreshForOpen
+      root.exchangeRefreshForOpen = false
+      var refreshSucceeded = exitCode === 0
+      if (refreshSucceeded && (refreshForOpen || root.exchangeRefreshForResult))
+        root.updateSettings({ lastExchangeRefreshDate: root.localDateStamp() }, true)
+      if (refreshSucceeded && refreshForOpen) {
+        root.rateStatusOverride = ""
+        if (root.expression.trim()) root.requestImmediateEvaluation("")
+      }
+      if (refreshForOpen && !refreshSucceeded)
+        root.rateStatusOverride = "Refresh failed · cached " + (root.rateDate || "rates")
       if (root.exchangeRefreshForResult) {
         root.exchangeRefreshForResult = false
-        if (exitCode === 0) root.requestImmediateEvaluation("")
+        if (refreshSucceeded) root.requestImmediateEvaluation("")
         else {
           root.rateStatusOverride = "Refresh failed · cached " + (root.rateDate || "rates")
           root.statusText = "Currency refresh failed"
@@ -3356,10 +3403,13 @@ Item {
             anchors.topMargin: Style.space(7)
             anchors.bottom: preferencesHelp.top
             clip: true
-            interactive: false
+            interactive: true
             spacing: Style.space(2)
             model: root.preferenceItems
             currentIndex: root.selectedPreferenceIndex
+            onCurrentIndexChanged: {
+              if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+            }
 
             delegate: Rectangle {
               id: preferenceRow

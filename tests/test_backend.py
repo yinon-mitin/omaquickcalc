@@ -1,3 +1,5 @@
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -6,6 +8,52 @@ from pathlib import Path
 from unittest.mock import patch
 
 import omaquickcalc_backend as backend
+
+
+def setUpModule():
+    """Never read the developer's own exchange-rate cache."""
+    global _cache_home, _environment
+    _cache_home = tempfile.TemporaryDirectory()
+    _environment = patch.dict(os.environ, {"XDG_CACHE_HOME": _cache_home.name})
+    _environment.start()
+
+
+def tearDownModule():
+    _environment.stop()
+    _cache_home.cleanup()
+
+
+class DailyRateCacheTests(unittest.TestCase):
+    """Conversions answered from the cached ExchangeRate-API response."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        environment = patch.dict(os.environ, {"XDG_CACHE_HOME": directory.name})
+        environment.start()
+        self.addCleanup(environment.stop)
+        cache = Path(directory.name) / "omaquickcalc" / "exchange-rates.json"
+        cache.parent.mkdir()
+        cache.write_text(json.dumps({
+            "schema": 1,
+            "provider": "ExchangeRate-API",
+            "providerUrl": "https://www.exchangerate-api.com",
+            "lastUpdateUnix": 1_790_000_000,
+            "rates": {"USD": 1, "CAD": 1.4, "ILS": 3.3, "RUB": 80},
+        }), encoding="utf-8")
+
+    def test_cached_rates_answer_without_qalculate(self):
+        self.assertEqual(backend.evaluate("100 usd to nis").result, "\u20aa330.00")
+
+    def test_symbol_led_dollar_input_keeps_the_target_code(self):
+        self.assertEqual(backend.evaluate("$100 in CAD").result, "CAD $140.00")
+
+    @patch("omaquickcalc_backend._run_qalc_bounded")
+    def test_currency_missing_from_the_provider_falls_back_to_qalculate(self, run):
+        run.return_value = subprocess.CompletedProcess([], 0, "USD 83559.69\n", "")
+        result = backend.evaluate("1 BTC in USD")
+        self.assertTrue(result.ok, result.error)
+        self.assertIn("83559.69", result.result)
 
 
 class NaturalLanguageTests(unittest.TestCase):

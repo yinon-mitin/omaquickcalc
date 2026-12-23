@@ -42,7 +42,13 @@ in Place can put it there.
 ![1000 plus 123 equals 1123 with calculation history open](assets/readme-calculation-history.png)
 
 Also try `20% off 125`, `square root of 625`, `18% tip on 80`, `1pm pacific`
-for local time, or `1000 tax` for a local tax report.
+for local time, `300 RUB in NIS` for ruble-to-shekel conversion, or `1000 tax`
+for an Israeli VAT report (18% standard rate).
+
+Currency rates come from ExchangeRate-API's open daily endpoint. OmaQuickCalc
+caches one USD-based response locally, refreshes it on the first open each day,
+and provides an attribution link in the currency result actions. Rates are
+reference values and may differ from a bank or exchange service.
 
 ## Transform in Place
 
@@ -97,9 +103,9 @@ workday bases, and background transparency in
 
 ## Privacy and security
 
-Calculations are local, with no account, telemetry, ads, or API key. Qalculate
-may access the network only to refresh exchange rates. History can be
-persistent, session-only, or disabled.
+Calculations are local, with no account, telemetry, ads, or API key. The
+calculator contacts ExchangeRate-API only to refresh public daily currency
+rates. History can be persistent, session-only, or disabled.
 
 Transform selections are private, single-use, excluded from history, and
 replaced only in the originating window. The plugin never overwrites unmarked

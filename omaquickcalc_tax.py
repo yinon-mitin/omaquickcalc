@@ -194,7 +194,8 @@ def rate_text(rate: Decimal) -> str:
 def money_text(value: Decimal, currency: str) -> str:
     symbol = {"CAD": "$", "USD": "$", "AUD": "$", "NZD": "$", "EUR": "€",
               "GBP": "£", "JPY": "¥", "CNY": "¥", "INR": "₹", "MXN": "$",
-              "SGD": "$", "ZAR": "R", "SAR": "SAR ", "AED": "AED "}.get(currency, "")
+              "SGD": "$", "ILS": "₪", "ZAR": "R", "SAR": "SAR ",
+              "AED": "AED "}.get(currency, "")
     digits = CURRENCY_MINOR_UNITS.get(currency, 2)
     formatted = f"{abs(value):,.{digits}f}"
     prefix = "-" if value < 0 else ""

@@ -26,6 +26,7 @@ from time import monotonic
 from zoneinfo import ZoneInfo, available_timezones
 
 import omaquickcalc_tax as tax_engine
+import omaquickcalc_rates as exchange_rates
 
 
 @dataclass
@@ -241,7 +242,7 @@ SUSPICIOUS_OUTPUT_TOKENS = ("bit", "Pa", "pg", "B²", "m⁴", "root()", "pow(", 
 CURRENCY_CODES = {
     "AED", "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD",
     "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK",
-    "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB", "TRY", "USD", "ZAR",
+    "NZD", "PHP", "PLN", "RON", "RUB", "SEK", "SGD", "THB", "TRY", "USD", "ZAR",
     "BTC", "ETH",
 }
 DOLLAR_CURRENCIES = {"AUD", "CAD", "HKD", "NZD", "SGD", "USD"}
@@ -257,7 +258,13 @@ CURRENCY_ALIASES = {
     "€": "EUR", "euro": "EUR", "euros": "EUR",
     "£": "GBP", "pound": "GBP", "pounds": "GBP", "quid": "GBP", "sterling": "GBP", "british": "GBP",
     "hk$": "HKD", "forint": "HUF", "rupiah": "IDR",
-    "₪": "ILS", "shekel": "ILS", "shekels": "ILS",
+    "₪": "ILS", "nis": "ILS", "shekel": "ILS", "shekels": "ILS",
+    "new israeli shekel": "ILS", "new israeli shekels": "ILS",
+    "israeli shekel": "ILS", "israeli shekels": "ILS",
+    "שקל": "ILS", "שקלים": "ILS", "שח": "ILS", "ש״ח": "ILS",
+    "₽": "RUB", "rub": "RUB", "ruble": "RUB", "rubles": "RUB",
+    "rouble": "RUB", "roubles": "RUB", "russian ruble": "RUB",
+    "russian rouble": "RUB",
     "₹": "INR", "rupee": "INR", "rupees": "INR",
     "¥": "JPY", "yen": "JPY", "japanese": "JPY",
     "₩": "KRW", "won": "KRW", "korean": "KRW",
@@ -902,6 +909,56 @@ def currency_result(value: str, raw: str, original: str = "", normalized: str = 
     return prefix + formatted + suffix
 
 
+def exchange_api_currency_evaluation(normalized: str, original: str,
+                                     stale_days: int) -> Evaluation | None:
+    match = re.fullmatch(
+        r"(?P<amount>[+-]?(?:\d+(?:\.\d*)?|\.\d+))\s+"
+        r"(?P<source>[A-Z]{3})\s+to\s+(?P<target>[A-Z]{3})",
+        normalized,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    amount = Decimal(match.group("amount"))
+    source = match.group("source").upper()
+    target = match.group("target").upper()
+    cache = exchange_rates.load_cache()
+    if cache is None:
+        # Preserve Qalculate's cached fallback until the daily API refresh succeeds.
+        return None
+    rates = cache["rates"]
+    if source not in rates or target not in rates:
+        # The daily table has no BTC or ETH: Qalculate answers those.
+        return None
+
+    source_rate = Decimal(str(rates[source]))
+    target_rate = Decimal(str(rates[target]))
+    converted = amount * target_rate / source_rate
+    raw = decimal_text(converted)
+    dollar_target = symbol_led_dollar_target(original, normalized)
+    if dollar_target:
+        sign = "-" if converted < 0 else ""
+        display = f"{dollar_target} {sign}${abs(tax_engine.money_round(converted, target)):,.2f}"
+    else:
+        display = tax_engine.money_text(converted, target)
+    rate_date = datetime.fromtimestamp(int(cache["lastUpdateUnix"]), timezone.utc).date()
+    age = max(0, (date.today() - rate_date).days)
+    dynamic = source != target
+    return Evaluation(
+        True,
+        display,
+        raw,
+        kind="currency",
+        normalizedExpression=normalized,
+        swapExpression=conversion_swap(normalized, display, raw, "currency"),
+        dynamic=dynamic,
+        rateDate=rate_date.isoformat() if dynamic else "",
+        rateSource=str(cache.get("provider", exchange_rates.PROVIDER)) if dynamic else "",
+        rateAgeDays=age if dynamic else -1,
+        rateStale=age > max(1, stale_days) if dynamic else False,
+    )
+
+
 def numeric_formats(value: str, precision: int) -> list[dict[str, str]]:
     cleaned = value.strip().replace(",", "")
     if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?", cleaned):
@@ -1036,6 +1093,9 @@ def qalc_evaluation(expression: str, qalc: str, timeout_ms: int, unicode_output:
                     default_from: str = "USD", default_to: str = "CAD",
                     rate_stale_days: int = 7) -> Evaluation:
     normalized = normalize_natural_language(expression, default_from, default_to)
+    api_result = exchange_api_currency_evaluation(normalized, expression, rate_stale_days)
+    if api_result is not None:
+        return api_result
     if suspicious_result(expression, normalized, ""):
         return Evaluation(False, error="Unsupported natural-language calculation", normalizedExpression=normalized)
     if (re.fullmatch(r"[+-]?\d+(?:\.\d+)?\s*[A-Za-z°µμ]{1,12}", normalized)

@@ -2,7 +2,7 @@
 
 OmaQuickCalc creates `$XDG_CONFIG_HOME/omaquickcalc/config.json`, falling back
 to `~/.config/omaquickcalc/config.json`. Press `Ctrl+,` in OmaQuickCalc to
-change card opacity, history mode, motion, time format, tax location, and common default currency pairs.
+change card opacity (35–100% in 5% steps), history mode, motion, time format, tax location, and common default currency pairs.
 Edit the JSON file for advanced values or any other ISO currency; changes
 reload live.
 
@@ -24,9 +24,10 @@ The generated defaults are:
   "precision": 10,
   "clockFormat": "12",
   "defaultFromCurrency": "USD",
-  "defaultToCurrency": "CAD",
-  "taxLocation": "auto",
+  "defaultToCurrency": "ILS",
+  "taxLocation": "IL",
   "taxCustomRate": 0,
+  "lastExchangeRefreshDate": "",
   "rateStaleDays": 7,
   "refreshExchangeRates": true,
   "backgroundOpacity": 0.92,
@@ -55,11 +56,12 @@ The generated defaults are:
 | `precision` | `2`–`50` | Significant digits requested from Qalculate. |
 | `clockFormat` | `12`, `24`, `auto` | Display format for times and timezone answers; new installs default to 12-hour time. |
 | `defaultFromCurrency` | three-letter code | Source used when an expression contains only a target currency. |
-| `defaultToCurrency` | three-letter code | Target used when an expression contains only a source currency. |
-| `taxLocation` | `auto` or a supported ISO country/subdivision code | Jurisdiction used by trailing `tax` queries. Auto uses only the system locale and timezone. Examples include `CA-MB`, `CA-ON`, `GB`, `DE`, `IN`, and `JP`. |
+| `defaultToCurrency` | three-letter code | Target used when an expression contains only a source currency. Israel defaults to `ILS` (also accepted as `NIS`). |
+| `taxLocation` | `auto` or a supported ISO country/subdivision code | Jurisdiction used by trailing `tax` queries. Auto uses only the system locale and timezone. Examples include `IL`, `CA-MB`, `CA-ON`, `GB`, `DE`, `IN`, and `JP`. |
 | `taxCustomRate` | `0`–`100` | Combined percentage used when `taxLocation` is `custom`; `0` requires a rate to be chosen before calculating. |
 | `rateStaleDays` | `1`–`365` | Age after which cached exchange rates are marked stale. |
-| `refreshExchangeRates` | `true`, `false` | Allow Qalculate's daily exchange-rate update behavior. |
+| `refreshExchangeRates` | `true`, `false` | Refresh ExchangeRate-API rates the first time the plugin opens each local calendar day. |
+| `lastExchangeRefreshDate` | `YYYY-MM-DD` or empty | Internal local-date marker. With refresh enabled, the plugin requests rates on its first open each day. |
 | `backgroundOpacity` | `0`–`1` | Floating card opacity; text contrast follows the wallpaper beneath the card automatically. |
 | `reducedMotion` | `true`, `false` | Disable decorative effects and card-resize animation while preserving all calculator feedback. |
 | `remPx` | `1`–`512` | Pixel basis for REM/PX conversions. |
@@ -80,8 +82,9 @@ For address-dependent schemes such as US sales tax, select **Custom combined
 rate** in preferences and set the local percentage, or write it inline as
 `1000 tax at 8.25%`. Custom reports use the default source currency.
 
-Canada includes every province and territory and reports the applicable
-GST/PST/QST or HST components. Standard national VAT/GST profiles are also
+Israel uses the standard 18% VAT rate effective January 1, 2025. Canada
+includes every province and territory and reports the applicable GST/PST/QST
+or HST components. Standard national VAT/GST profiles are also
 bundled for Australia, New Zealand, the United Kingdom, selected large EU
 countries, India, China, Japan, Mexico, Singapore, South Africa, Saudi Arabia,
 and the United Arab Emirates. India and China display a more specific
@@ -105,6 +108,7 @@ OmaQuickCalc respects XDG base directories:
 | Preferences | `~/.config/omaquickcalc/config.json` | Retained by normal plugin removal. |
 | Launch choice | `~/.config/omaquickcalc/launch.json` | Retained by normal plugin removal. |
 | Persistent history | `~/.local/share/omaquickcalc/history.json` | Retained by normal plugin removal. |
+| Daily currency rates | `~/.cache/omaquickcalc/exchange-rates.json` | Cached ExchangeRate-API response; retained by normal plugin removal. |
 | Launcher entry | `~/.local/share/applications/io.github.camerontucker.omaquickcalc.desktop` | Removed by `uninstall.sh` only when marked as OmaQuickCalc-managed. |
 | Optional shortcut | marked block in `~/.config/hypr/bindings.lua` | Removed by `uninstall.sh`; unrelated content is preserved. |
 | Transform handoff | `$XDG_RUNTIME_DIR/omaquickcalc/transform` | Private single-use selection state; completed asynchronously after the palette appears and stale after one minute. |

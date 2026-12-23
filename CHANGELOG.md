@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Israeli shekel and Russian ruble support, an Israel VAT profile, and daily
+  currency rates from ExchangeRate-API with attribution. Israel (`IL`, `ILS`)
+  is the default tax location and target currency.
+- Card opacity now moves in 5% steps.
+- Fixed: the launch choice and persistent history were never read after a shell
+  start, so setup reappeared and history was not saved.
+- Fixed: session history was cleared by any other preference change.
+- Fixed: BTC and ETH conversions failed once daily rates were cached, and `$`
+  input lost its target currency code.
+- Preferences show every row without scrolling, keep a hand-set currency in the
+  cycle, offer RUB, and say when the custom tax rate applies.
+
 ## 0.6.3 — 2026-10-14
 
 - Guard both editable inputs against Qt's automatic clipboard payload reads,

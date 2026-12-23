@@ -321,6 +321,19 @@
       "components": [{"code": "VAT", "rate": "0.05"}],
       "effectiveFrom": "2018-01-01",
       "sources": ["https://tax.gov.ae/en/faq.aspx"]
+    },
+    {
+      "id": "IL",
+      "name": "Israel",
+      "countryCode": "IL",
+      "currency": "ILS",
+      "aliases": ["il", "israel", "israeli", "ישראל"],
+      "components": [{"code": "VAT", "rate": "0.18"}],
+      "effectiveFrom": "2025-01-01",
+      "sources": [
+        "https://www.gov.il/he/pages/vat-history",
+        "https://www.gov.il/BlobFolder/policy/vat_11/he/vat_represent-info-051224-2.pdf"
+      ]
     }
   ]
 }

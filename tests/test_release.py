@@ -102,12 +102,12 @@ class ReleaseContractTests(unittest.TestCase):
             "fractions", "json", "locale", "math", "os", "pathlib", "re", "resource",
             "secrets", "selectors", "shlex", "stat", "subprocess", "sys", "tempfile",
             "time", "typing", "unicodedata", "zoneinfo", "__future__",
-            "omaquickcalc_tax",
+            "urllib", "omaquickcalc_tax", "omaquickcalc_rates",
         }
         for relative_path in (
             "omaquickcalc_backend.py", "omaquickcalc_contrast.py", "omaquickcalc_setup.py",
             "omaquickcalc_state.py", "omaquickcalc_tax.py", "omaquickcalc_transform.py",
-            "omaquickcalc_paste.py",
+            "omaquickcalc_paste.py", "omaquickcalc_rates.py",
         ):
             tree = ast.parse((REPOSITORY / relative_path).read_text(encoding="utf-8"))
             imported = {
@@ -277,6 +277,46 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn('readonly property var clockFormatChoices: ["12", "24", "auto"]', qml)
         self.assertIn('root.updateSettings({ clockFormat:', qml)
         self.assertIn('clockFormat: "12"', model)
+
+    def test_a_finished_state_read_cannot_fail_the_next_one(self):
+        """The exit fallback of one read must not mark the following read unreadable."""
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        process = qml.split("id: stateReadProcess", 1)[1].split("\n  }", 1)[0]
+        fallback = process.split("onRunningChanged:", 1)[1]
+        self.assertIn("var serial = root.stateReadSerial", fallback)
+        self.assertIn("serial === root.stateReadSerial", fallback)
+        start = qml.split("function startNextStateRead()", 1)[1].split("\n  }", 1)[0]
+        self.assertIn("root.stateReadSerial += 1", start)
+
+    def test_preferences_use_the_tested_model_rules(self):
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        self.assertIn("CalcModel.steppedOpacity(", qml)
+        self.assertNotIn("opacityChoices", qml)
+        self.assertIn("CalcModel.choicesIncluding(root.currencyChoices", qml)
+        self.assertEqual(qml.count("CalcModel.historyForMode("), 2)
+        self.assertNotIn("else root.history = []", qml)
+        self.assertIn('"ILS", "RUB"', qml)
+
+    def test_automatic_rate_stamp_does_not_announce_saved_preferences(self):
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        self.assertIn(
+            "root.updateSettings({ lastExchangeRefreshDate: root.localDateStamp() }, true)", qml)
+
+    def test_preferences_pane_grows_with_its_rows(self):
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        height = qml.split("property int preferencesExtraHeight:", 1)[1].split(
+            "readonly property", 1)[0]
+        self.assertIn("preferenceItems.length", height)
+
+    def test_tax_locations_match_the_bundled_rate_table(self):
+        qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")
+        model = (REPOSITORY / "OmaQuickCalcModel.js").read_text(encoding="utf-8")
+        catalog = json.loads((REPOSITORY / "data/tax_schemes.json").read_text(encoding="utf-8"))
+        bundled = {entry["id"] for entry in catalog["jurisdictions"]}
+        offered = qml.split("property var taxLocationChoices: [", 1)[1].split("]", 1)[0]
+        accepted = model.split("    if ([\n      \"CA-AB\"", 1)[1].split("]", 1)[0]
+        self.assertEqual(set(re.findall(r'"([A-Z-]+)"', offered)), bundled)
+        self.assertEqual({"CA-AB", *re.findall(r'"([A-Z-]+)"', accepted)}, bundled)
 
     def test_translucent_card_tracks_wallpaper_contrast(self):
         qml = (REPOSITORY / "OmaQuickCalc.qml").read_text(encoding="utf-8")

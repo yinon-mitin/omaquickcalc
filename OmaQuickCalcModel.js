@@ -15,9 +15,10 @@ var defaults = {
   precision: 10,
   clockFormat: "12",
   defaultFromCurrency: "USD",
-  defaultToCurrency: "CAD",
-  taxLocation: "auto",
+  defaultToCurrency: "ILS",
+  taxLocation: "IL",
   taxCustomRate: 0,
+  lastExchangeRefreshDate: "",
   rateStaleDays: 7,
   refreshExchangeRates: true,
   backgroundOpacity: 0.92,
@@ -76,7 +77,7 @@ function parseSettings(raw) {
       "CA-AB", "CA-BC", "CA-MB", "CA-NB", "CA-NL", "CA-NS", "CA-NT",
       "CA-NU", "CA-ON", "CA-PE", "CA-QC", "CA-SK", "CA-YT", "AU", "NZ",
       "GB", "DE", "FR", "IT", "ES", "PL", "NL", "IN", "CN", "JP", "MX",
-      "SG", "ZA", "SA", "AE"
+      "SG", "ZA", "SA", "AE", "IL"
     ].indexOf(taxLocation) < 0) taxLocation = defaults.taxLocation
   }
 
@@ -99,6 +100,8 @@ function parseSettings(raw) {
     defaultToCurrency: toCurrency,
     taxLocation: taxLocation,
     taxCustomRate: boundedNumber(parsed.taxCustomRate, defaults.taxCustomRate, 0, 100),
+    lastExchangeRefreshDate: /^\d{4}-\d{2}-\d{2}$/.test(String(parsed.lastExchangeRefreshDate || ""))
+      ? String(parsed.lastExchangeRefreshDate) : "",
     rateStaleDays: boundedInteger(parsed.rateStaleDays, defaults.rateStaleDays, 1, 365),
     refreshExchangeRates: parsed.refreshExchangeRates === undefined
       ? defaults.refreshExchangeRates : Boolean(parsed.refreshExchangeRates),
@@ -127,6 +130,35 @@ function wrappedChoice(choices, current, delta) {
   if (index < 0) index = 0
   var offset = Math.round(Number(delta) || 0)
   return choices[(index + offset % choices.length + choices.length) % choices.length]
+}
+
+// Card opacity moves on a 5% grid between 35% and 100%. Values off the grid
+// (the 92% default, a hand-edited file) snap to the next line; the ends wrap.
+var opacityStep = 5
+var opacityFloor = 35
+
+function steppedOpacity(current, delta) {
+  var percent = Math.round(boundedNumber(current, defaults.backgroundOpacity, 0, 1) * 100)
+  if (delta > 0) {
+    if (percent >= 100) return opacityFloor / 100
+    var up = (Math.floor(percent / opacityStep) + 1) * opacityStep
+    return Math.max(opacityFloor, up) / 100
+  }
+  if (percent <= opacityFloor) return 1
+  return (Math.ceil(percent / opacityStep) - 1) * opacityStep / 100
+}
+
+// A value set by hand in config.json stays part of the cycle.
+function choicesIncluding(choices, current) {
+  return choices.indexOf(current) < 0 ? choices.concat([current]) : choices
+}
+
+// What stays in memory when settings are applied: session history survives
+// other changes, but not leaving persistent mode or turning history off.
+function historyForMode(previousMode, nextMode, history) {
+  if (nextMode === "disabled") return []
+  if (previousMode === "persistent" && nextMode !== "persistent") return []
+  return history
 }
 
 function normalizeEntry(value) {

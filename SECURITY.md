@@ -73,9 +73,10 @@ releases are not maintained separately while the plugin is pre-1.0.
 Calculation history and preferences remain on the local machine beneath the
 user's XDG data and configuration directories. Ephemeral transform state is
 consumed once from the private XDG runtime directory and stale state is removed
-after one minute. OmaQuickCalc stores no credentials and has no network client
-of its own. Qalculate may refresh public exchange-rate data when the configured
-refresh setting is enabled.
+after one minute. OmaQuickCalc stores no credentials. When daily currency
+refresh is enabled, its bounded Python helper makes one HTTPS request to the
+fixed `open.er-api.com` endpoint and stores the response in a private cache.
+It does not send expressions or history to the provider.
 
 `qalcBinary` is an advanced local preference. Changing it selects an executable
 that runs with the user's privileges, so it should point only to a trusted
